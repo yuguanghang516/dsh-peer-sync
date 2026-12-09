@@ -1,42 +1,60 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DSH 同步中心</title>
+<meta name="peer-panel-token" content="">
 <style>
-:root{color-scheme:light dark;--bg:#f4f6f4;--paper:#fff;--ink:#192d26;--muted:#52675d;--line:#cfd9d2;--action:#155945}
-@media(prefers-color-scheme:dark){:root{--bg:#141b18;--paper:#202a25;--ink:#eef7ee;--muted:#aec0b5;--line:#43534a;--action:#185c47}}
+:root{color-scheme:light dark;--bg:#f4f6f9;--paper:#fff;--ink:#202938;--muted:#526275;--line:#d4deea;--action:#235892}
+@media(prefers-color-scheme:dark){:root{--bg:#17191d;--paper:#21242a;--ink:#e6eaef;--muted:#aab6c3;--line:#3b4654;--action:#2b5e9b}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
 main{max-width:650px;margin:clamp(12px,6vh,56px) auto;padding:0 16px}header{display:flex;align-items:center;gap:12px}h1{font-size:27px;letter-spacing:-.03em}h2{font-size:17px}
 .card{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:20px;margin:12px 0}
 button,input{font:inherit;color:inherit}button{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:9px 14px;cursor:pointer;min-height:44px}
-button:hover{border-color:var(--muted)}button:focus-visible,input:focus-visible{outline:3px solid #57997d;outline-offset:2px}
+button:hover{border-color:var(--muted)}button:focus-visible,input:focus-visible{outline:3px solid #81b9ff;outline-offset:2px}
 button.primary{background:var(--action);color:#fff;border-color:var(--action);font-weight:650;flex:1}
 .rows>*{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:12px 0;text-align:start;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;overflow-wrap:anywhere}
 .rows>*:last-child{border-bottom:0}.rows small,small,p,output{color:var(--muted)}.rows small{text-align:end}
-.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.bar h2{flex:1;margin:0}input{background:var(--paper);padding:9px;border:1px solid var(--line);border-radius:6px;min-width:0;max-width:100%}label{display:grid;gap:4px;margin:10px 0}output{display:block;white-space:pre-wrap;overflow-wrap:anywhere}section[hidden],button[hidden]{display:none}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.bar h2{flex:1;margin:0}input{background:var(--paper);padding:9px;border:1px solid var(--line);border-radius:6px;min-width:0;max-width:100%}label{display:grid;gap:4px;margin:10px 0}output{display:block;white-space:pre-wrap;overflow-wrap:anywhere}[hidden]{display:none}
 </style>
 <main><header><button hidden id="back">‹ 返回</button><h1 id="heading">同步中心</h1></header>
 <section id="home">
-<div class="card"><div class="bar"><h2 id="wifiStatus">正在查找同网设备…</h2><button data-action="scan">刷新</button></div><div class="rows" id="allDevices"></div></div>
+<div class="card rows" id="syncNotices" hidden></div><div class="card rows" id="retryRows" hidden></div>
 <div class="card"><h2 id="target"></h2><p id="selectionText"></p><p id="homePlugins"></p><div class="bar"><button class="primary" data-action="sync">同步一次</button><button data-go="chats">选择聊天</button><button data-go="plugins">选择插件</button></div></div>
+<div class="card"><div class="bar"><h2 id="wifiStatus">正在查找同网设备…</h2><button data-action="scan">刷新</button></div><div class="rows" id="allDevices"></div></div>
 <div class="bar"><button data-go="settings">设备设置</button><button data-go="pair">配对新设备</button></div></section>
-<section id="settings" hidden class="card"><h2 id="settingsTarget"></h2><p id="workspace"></p><div id="controls" class="rows"></div></section>
+<section id="settings" hidden class="card"><h2 id="settingsTarget"></h2><p id="workspace"></p><div id="controls" class="rows"></div><form id="peerAddressForm"><label>手机 Wi-Fi IP<input id="peerAddress" placeholder="例如 192.168.1.32" autocomplete="off"></label><button>验证并重连</button></form></section>
 <section id="roles" hidden class="card"><p>选择谁可以发起这对设备之间的传输。</p><div class="bar"><button data-action="both">双向手动同步</button><button data-action="local">本机为主</button><button data-action="peer">对端为主</button></div></section>
 <section id="chats" hidden class="card"><p id="scope"></p><div class="bar"><button data-action="all">全部聊天</button><button data-action="some">只同步勾选项</button></div></section>
 <section id="remove" hidden class="card"><p id="deleteInfo"></p><div class="rows" id="deleteActions"></div></section>
 <section id="library" hidden class="card"><form id="searchForm" class="bar"><input id="query" aria-label="搜索聊天标题" placeholder="搜索聊天标题"><button>搜索</button></form><div class="rows" id="chatRows"></div><div class="bar"><button data-action="prev">上一页</button><button data-action="next">下一页</button></div></section>
 <section id="plugins" hidden class="card"><p id="pluginText"></p><p id="pluginHelp"></p><div class="bar"><button data-action="pluginOff">不同步</button><button data-action="pluginAll">全部插件</button><button data-action="pluginSelected">只同步名单</button></div><div class="rows" id="pluginRows"></div><button data-action="pluginClear">清空勾选</button><div class="rows" id="receivePlugins"></div></section>
-<section id="pair" hidden class="card"><div class="bar"><button data-action="invite">创建邀请</button><button data-action="scan">查找附近设备</button></div><p id="invitation"></p><div class="rows" id="nearby"></div><form id="pairForm"><label>对方地址和端口<input id="address"></label><label>20 位邀请码<input id="code" maxlength="20" autocomplete="off"></label><button class="primary">确认配对</button></form></section>
+<section id="pair" hidden class="card"><h2>本机要同步的工作区</h2><div id="workspaceChoices" class="rows"></div><div class="bar"><button data-action="invite">创建邀请</button><button data-action="scan">查找附近设备</button></div><p id="invitation"></p><div class="rows" id="nearby"></div><form id="pairForm"><label>对方地址和端口<input id="address"></label><label>20 位邀请码<input id="code" maxlength="20" autocomplete="off"></label><button class="primary">确认配对</button></form></section>
 <output id="status" role="status" aria-live="polite"></output></main>
 <script>
 const by=id=>document.getElementById(id);
+const panelToken=document.querySelector('meta[name="peer-panel-token"]').content;
 const titles={home:'同步中心',settings:'设备设置',roles:'传输方向',chats:'选择聊天',remove:'删除聊天',pair:'配对新设备',plugins:'选择插件'};
 let page='home',state=null,busy=false;
 function navigate(next){page=next;for(const id of Object.keys(titles))by(id).hidden=id!==page;by('library').hidden=!['chats','remove'].includes(page);by('back').hidden=page==='home';by('heading').textContent=titles[page];if(state)render(state);if(page==='plugins')void run('pluginRefresh')}
 function rows(id,items){const parent=by(id);parent.replaceChildren();for(const row of items||[]){const item=document.createElement(row.action?'button':'div'),name=document.createElement('span'),sub=document.createElement('small');name.textContent=row.title;sub.textContent=row.subtitle;item.append(name,sub);if(row.action)item.onclick=()=>act(row.action.id,row.action.args);parent.append(item)}}
-function render(s){state=s;for(const id of ['wifiStatus','target','selectionText','workspace','scope','invitation','deleteInfo','pluginText','pluginHelp'])by(id).textContent=s[id];by('settingsTarget').textContent=s.target;by('homePlugins').textContent=s.pluginText;by('status').textContent=[s.last,s.pluginMessage].filter(Boolean).join(' · ');for(const id of ['allDevices','controls','nearby','deleteActions','pluginRows','receivePlugins'])rows(id,s[id]);rows('chatRows',page==='remove'?s.deleteChats:s.chats)}
-async function run(action,args={}){if(busy)return;busy=true;try{const r=await fetch('/panel',action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,args:{key:state?.key,...args}})}:{});const v=await r.json();if(!r.ok)throw Error(v.error||r.status);render(v);if(action==='join')by('code').value='';return true}catch(e){by('status').textContent=e.message;return false}finally{busy=false}}
+function render(s){state=s;for(const id of ['wifiStatus','target','selectionText','workspace','scope','invitation','deleteInfo','pluginText','pluginHelp'])by(id).textContent=s[id];by('settingsTarget').textContent=s.target;by('peerAddressForm').hidden=!s.canReconnect;by('homePlugins').textContent=s.pluginText;const notices=location.protocol==='dsh-app:'?[]:[...s.requests,...s.deliveries];by('syncNotices').hidden=!notices.length;rows('syncNotices',notices);by('retryRows').hidden=!s.retryRows.length;rows('retryRows',s.retryRows);by('status').textContent=[s.last,s.pluginMessage].filter(Boolean).join(' · ');for(const id of ['allDevices','controls','nearby','deleteActions','pluginRows','receivePlugins','workspaceChoices'])rows(id,s[id]);rows('chatRows',page==='remove'?s.deleteChats:s.chats)}
+async function run(action,args={}){
+ if(busy)return;
+ busy=true;
+ try{
+  const headers={'Content-Type':'application/json'};
+  if(panelToken)headers['X-DSH-Peer-Panel']=panelToken;
+  const r=await fetch('./panel',action?{method:'POST',headers,body:JSON.stringify({action,args:{key:state?.key,...args}})}:{});
+  const v=await r.json().catch(()=>null);
+  if(!r.ok||!v)throw Error(v?.error||'同步面板请求失败（HTTP '+r.status+'），请重新打开面板');
+  render(v);
+  if(action==='join')by('code').value='';
+  return true;
+ }catch(e){by('status').textContent=e.message;return false}
+ finally{busy=false}
+}
 async function act(action,args={}){if(action==='openPlugins')return navigate('plugins');if(action==='openRoles')return navigate('roles');if(action==='openDelete'){if(await run('deleteMode'))navigate('remove');return}if(action==='pairFromHome'){by('address').value=args.address||'';return navigate('pair')}if(action==='near')by('address').value=args.address;const ok=await run(action,args);if(ok&&['local','peer','both'].includes(action))navigate('settings')}
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>act(b.dataset.action));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
 by('back').onclick=()=>navigate(['roles','remove'].includes(page)?'settings':'home');by('pairForm').onsubmit=e=>{e.preventDefault();run('join',{address:by('address').value,code:by('code').value})};by('searchForm').onsubmit=e=>{e.preventDefault();run('search',{query:by('query').value})};
+by('peerAddressForm').onsubmit=e=>{e.preventDefault();run('reconnect',{address:by('peerAddress').value.trim()})}
 run();setInterval(()=>{if(!document.hidden)run()},12000);
 </script></html>

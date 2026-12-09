@@ -1,6 +1,6 @@
 {
   "name": "dsh-peer-sync",
-  "version": "0.10.1",
+  "version": "0.10.6",
   "description": "DSH LAN sync plugin: keep Windows DeepSeek Harness and Android DSH Go sessions, shared files and plugins in step over Wi-Fi.",
   "type": "module",
   "main": "index.js",
@@ -25,7 +25,9 @@
     "panel.html",
     "manual.js",
     "trash.js",
-    "plugins.js"
+    "plugins.js",
+    "desktop-client.js",
+    "workspace.js"
   ],
   "keywords": [
     "dsh-plugin",
@@ -44,6 +46,12 @@
   "dsh": {
     "bundle": {
       "patch": "cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
     }
   },
   "dshGo": {
@@ -144,5 +152,10 @@
     "@deepseek-ai/dsh": {
       "optional": true
     }
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./desktop-client.js",
+    "./package.json": "./package.json"
   }
 }

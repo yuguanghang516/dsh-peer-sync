@@ -108,21 +108,24 @@ export async function serve(cfg,mine,peer){
   await new Promise((ok,fail)=>{server.once('error',fail);server.listen(cfg.port||39463,cfg.bind,ok)})
   advertise(server,cfg);return server
 }
-  function request(cfg,method,uri,data){
+  function request(cfg,method,uri,data,timeout=30000){
     return new Promise((ok,fail)=>{
       const req=https.request({...options(cfg.key),hostname:cfg.host,port:cfg.port||39463,method,path:uri,agent:false,
         // Pin the paired device certificate and require the matching DNS identity.
         servername:'dsh-peer.local',ca:readFileSync(cfg.certFile),headers:{...(cfg.token?{'x-peer-manual':cfg.token}:{}),...(cfg.policy?{'x-peer-primary':JSON.stringify(cfg.policy.value.master)}:{}),'x-peer-attachments':'1',authorization:'Bearer '+cfg.key}},async res=>{
           try{const bytes=await body(res);if(res.statusCode>=300){let msg;try{msg=JSON.parse(bytes).error}catch{}throw Error(msg||'Sync HTTP '+res.statusCode)}ok(bytes)}catch(e){fail(e)}
         })
-      req.setTimeout(30000,()=>req.destroy(Error('Peer timeout')))
+      const deadline=setTimeout(()=>req.destroy(Error('Peer timeout')),timeout)
+      req.once('close',()=>clearTimeout(deadline))
       req.on('error',fail);req.end(data)
     })
   }
 
-export async function manualRPC(cfg,msg){
- const call=async()=>JSON.parse(await request(cfg,'POST','/manual',Buffer.from(JSON.stringify(msg))))
+export async function manualRPC(cfg,msg,{rediscover=true}={}){
+ const timeout=msg.op==='poll'?4500:120000
+ const call=async()=>JSON.parse(await request(cfg,'POST','/manual',Buffer.from(JSON.stringify(msg)),timeout))
  try{const value=await call();cfg.onContact?.(cfg.host);return value}catch(e){
+   if(!rediscover)throw e
    if(!['EHOSTUNREACH','ENETUNREACH','ECONNREFUSED','ETIMEDOUT','ECONNRESET'].includes(e.code)&&e.message!=='Peer timeout')throw e
    cfg.host=await discover(cfg);const value=await call();cfg.onContact?.(cfg.host);return value
  }

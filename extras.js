@@ -28,36 +28,46 @@ async function* walk(base,rel=''){
   }
 }
 export async function syncFiles(cfg,mine,peer,stage='both',offered){
-  if(!cfg.sharedDirectory)return
+  const result={published:new Set(),failed:0,conflicts:0}
+  if(!cfg.sharedDirectory)return result
   await fs.mkdir(cfg.sharedDirectory,{recursive:true})
   const base=await fs.realpath(cfg.sharedDirectory)
   const stateFile=path.join(cfg.exchange,'file-state.json'),state=JSON.parse((await get(stateFile))||'{}')
   if(stage!=='import')for await(const name of walk(base)){
-    const file=await safePath(base,name)
-    if((await fs.stat(file)).size>maxBytes)continue
-    const data=await fs.readFile(file),hash=sha(data),id=sha(name),out=path.join(mine,'data-'+id+'.json')
-    if(state[id]?.sent!==hash||!await fs.stat(out).catch(()=>null)){
-      await write(out,JSON.stringify({name,hash,body:data.toString('base64')}))
-      state[id]={...state[id],sent:hash}
-    }
+    try{
+      const file=await safePath(base,name)
+      if((await fs.stat(file)).size>maxBytes)continue
+      const data=await fs.readFile(file),hash=sha(data),id=sha(name),filename='data-'+id+'.json'
+      if(data.length>maxBytes)continue
+      const out=path.join(mine,filename)
+      if(state[id]?.sent!==hash||!await fs.stat(out).catch(()=>null)){
+        await write(out,JSON.stringify({name,hash,body:data.toString('base64')}))
+        state[id]={...state[id],sent:hash}
+      }
+      result.published.add(filename)
+    }catch{result.failed++}
   }
   if(stage!=='export')for(const name of await fs.readdir(peer).catch(e=>{if(e.code==='ENOENT')return [];throw e})){
     if(offered&&!offered.has(name))continue
     if(!/^data-[a-f0-9]{64}\.json$/.test(name))continue
-    const v=JSON.parse(await fs.readFile(path.join(peer,name))),id=sha(v.name)
-    if(name!=='data-'+id+'.json'||!formats.test(v.name))throw Error('Shared filename mismatch')
-    const data=Buffer.from(v.body,'base64')
-    if(data.length>maxBytes||sha(data)!==v.hash)throw Error('Shared file checksum mismatch')
-    const dest=await safePath(base,v.name),current=await get(dest),hash=current&&sha(current),last=state[id]||{}
-    if(hash===v.hash){state[id]={...last,common:hash};continue}
-    if(last.common===v.hash)continue
-    if(current&&hash!==last.common){
-      await write(path.join(cfg.exchange,'file-conflicts',id,v.hash+path.extname(v.name)),data)
-      continue
-    }
-    await write(dest,data);state[id]={...last,common:v.hash}
+    try{
+      const v=JSON.parse(await fs.readFile(path.join(peer,name))),id=sha(v.name)
+      if(name!=='data-'+id+'.json'||!formats.test(v.name))throw Error('Shared filename mismatch')
+      const data=Buffer.from(v.body,'base64')
+      if(data.length>maxBytes||sha(data)!==v.hash)throw Error('Shared file checksum mismatch')
+      const dest=await safePath(base,v.name),current=await get(dest),hash=current&&sha(current),last=state[id]||{}
+      if(hash===v.hash){state[id]={...last,common:hash};continue}
+      if(last.common===v.hash)continue
+      if(current&&hash!==last.common){
+        await write(path.join(cfg.exchange,'file-conflicts',id,v.hash+path.extname(v.name)),data)
+        result.conflicts++
+        continue
+      }
+      await write(dest,data);state[id]={...last,common:v.hash}
+    }catch{result.failed++}
   }
   await write(stateFile,JSON.stringify(state))
+  return result
 }
 const pluginName = /^(@[a-z0-9-]+\/)?[a-z0-9-]+$/
 const sharedPlugin = name => typeof name === 'string' && pluginName.test(name) && name !== 'dsh-peer-sync'

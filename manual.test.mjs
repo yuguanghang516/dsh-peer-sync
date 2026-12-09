@@ -36,6 +36,39 @@ try{
  await pb.change(v=>{v.allowDelete=true});sa.request('delete',details);await poll();assert.deepEqual(hb.deleted,['session-a'])
  await pb.master(B.device);await poll();await pb.change(v=>{v.pushEnabled=true});sb.request('push');await poll()
  assert.deepEqual(await fs.readdir(ai),['session-b.json'])
+ ha.confirm=hb.confirm=true
+ const prepared=hb.sent
+ const approval=sb.request('push')
+ await poll()
+ assert.equal(sa.incoming.job.id,approval.id)
+ assert.equal(sa.active,null)
+ assert.equal(hb.sent,prepared)
+ assert.equal(sb.pending.id,approval.id)
+ assert.throws(()=>sa.respond('unrelated',true))
+ sa.respond(approval.id,true)
+ await poll()
+ assert.equal(hb.sent,prepared+1)
+ assert.equal(sb.pending,null)
+ await pa.master(A.device);await poll();await pa.change(v=>{v.pushEnabled=true})
+ const declined=sa.request('push')
+ const previousReceived=hb.received
+ await poll()
+ assert.equal(sb.incoming.job.id,declined.id)
+ sb.respond(declined.id,false)
+ await poll()
+ assert.equal(hb.received,previousReceived)
+ assert.equal(sa.pending,null)
+ assert.match(sa.link.note,/拒绝/)
+ await pa.master('both');await poll()
+ const twoWay=sb.request('both')
+ await poll()
+ sa.respond(twoWay.id,true)
+ const peerReceivedBefore=ha.received
+ const applyOnB=hb.apply
+ hb.apply=async()=>{throw Error('fixture import failure')}
+ await assert.rejects(poll(),/本机 \/ Here: fixture import failure/)
+ assert.equal(ha.received,peerReceivedBefore+1)
+ hb.apply=applyOnB
  // A local JSONL session uses the DSH archive admission and a write lease before moving the artifact.
  const trash=new Trash(dir);const id='session-trash',folder=path.join(dir,'sessions','project',id),cwd=dir
  await fs.mkdir(folder,{recursive:true});const file=path.join(folder,'session.v4.jsonl');await fs.writeFile(file,'test history')

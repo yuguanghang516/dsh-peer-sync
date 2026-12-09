@@ -15,9 +15,9 @@ Replace `<version>` with the downloaded version. Restart both local engines and 
 
 ## Pair and sync
 
-1. Open **LAN peer sync** in a DSH Go conversation or open **Sync center** from Features. On Windows, start DSH and visit the [local sync center](http://127.0.0.1:39580/).
+1. On Windows, start DSH and click **LAN Sync** in the sidebar. On DSH Go, open **LAN peer sync** in a conversation or **Sync center** from Features.
 2. Connect both devices to the same Wi‑Fi or hotspot. On Android choose **Pair a device → Create invite**. On the other device choose **Pair a device → Find nearby**, select the inviter and enter its 20-character code. You can enter the displayed IP and port manually. The inviter needs OpenSSL and the invitation expires after five minutes.
-3. Check the local workspace in **Device settings**. New pairs use an accessible registered DSH workspace. Existing pairs keep their configured workspace.
+3. Choose the local workspace on each device. Received chats are saved in the workspace selected for that pairing. If an existing chat ID belongs to another local workspace, Peer Sync leaves it untouched and reports the conflict.
 4. Select a peer on the home screen, use **Choose chats** to pick the conversations and press **Sync once**. New pairs start with no chats selected. Both engines must be running.
 
 ## Settings

@@ -4,7 +4,7 @@ import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {packAddons,receiveAddons} from './extras.js'
 import assert from 'node:assert/strict'
-import {pairingWorkspace} from './index.js'
+import {pairingWorkspace,transfer} from './index.js'
 import {Pairing} from './pairing.js'
 import {LinkPolicy} from './policy.js'
 import {serve,exchange} from './lan.js'
@@ -17,6 +17,8 @@ const a=new Pairing(path.join(root,'a'),configure(hostWorkspace),c=>hosts.push(c
 const b=new Pairing(path.join(root,'b'),configure(clientWorkspace),c=>clients.push(c))
 let srv
 try{
+ await assert.rejects(transfer({sessionPersistence:{stat:async()=>{throw Error('corrupt Zstandard session log')}}},null,hostWorkspace,
+  {version:1,header:{id:'session-corrupt'},events:[],cut:0}),{code:'PEER_LOCAL_LOG_CORRUPT'})
  await assert.rejects(pairingWorkspace({list:()=>[]}),/Open or create a DSH workspace/)
  await a.init();await b.init();const invite=await a.invite(),address='127.0.0.1:'+invite.port
  await assert.rejects(b.join(address,'00000000000000000000'))

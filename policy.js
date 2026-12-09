@@ -12,7 +12,7 @@ const session=/^session-[a-z0-9-]{1,100}$/i
 export class LinkPolicy {
   constructor(cfg,other){
     this.cfg=cfg;this.other=other;this.file=path.join(cfg.exchange,'panel-settings.json')
-    this.value={mode:cfg.visualPair?'some':'all',ids:[],pushEnabled:false,allowDelete:false,selection:{v:0,by:''},conflicts:{},master:{role:'both',v:0,by:''},pluginSync:cfg.syncAllPlugins?'all':(cfg.portablePlugins||[]).length?'selected':'off',pluginAllow:cfg.portablePlugins||[],pluginAutoInstall:cfg.autoInstallPlugins||[]}
+    this.value={mode:cfg.visualPair?'some':'all',ids:[],pushEnabled:false,allowDelete:false,selection:{v:0,by:''},conflicts:{},foreignCopies:{},master:{role:'both',v:0,by:''},pluginSync:cfg.syncAllPlugins?'all':(cfg.portablePlugins||[]).length?'selected':'off',pluginAllow:cfg.portablePlugins||[],pluginAutoInstall:cfg.autoInstallPlugins||[]}
     this.catalog=new Map();this.hashes=new Map();this.queue=Promise.resolve()
   }
   async load(){try{this.value={...this.value,...JSON.parse(await fs.readFile(this.file,'utf8'))}}catch(e){if(e.code!=='ENOENT')throw e}}
@@ -38,14 +38,18 @@ export class LinkPolicy {
     return this.change(v=>{const old=v.selection;if(mark.v<old.v||(mark.v===old.v&&mark.by<=old.by))return false
       v.mode=x.mode;v.ids=[...new Set(x.ids)];v.selection={v:mark.v,by:mark.by}})
   }
-  conflict(original,branch){if(this.value.conflicts[branch]===original)return;return this.change(v=>{v.conflicts[branch]=original})}
+  conflict(original,branch,baseline){
+    if(this.value.conflicts[branch]===original&&(!baseline||this.value.foreignCopies[branch]===baseline))return
+    return this.change(v=>{v.conflicts[branch]=original;if(baseline)v.foreignCopies[branch]=baseline})
+  }
   selected(id){return this.value.mode==='all'||this.value.ids.includes(id)||this.value.ids.includes(this.value.conflicts[id])}
   allowed(name,direction){
     const id=name.replace(/\.json$/,''),attachment=/^attachment-([0-9a-f]{64})\.bin$/.exec(name)
-    if(session.test(id))return !this.trash?.entries.has(id)&&(direction==='receive'||this.catalog.has(id))&&this.selected(id)
+    if(direction==='send'&&/^data-[0-9a-f]{64}\.json$/.test(name))return this.publishedFiles?.has(name)!==false
+    if(session.test(id))return !this.trash?.entries.has(id)&&(direction==='receive'||(this.catalog.has(id)&&this.published?.has(id)!==false))&&this.selected(id)
     if(!attachment)return true
     if(direction==='receive'&&this.value.mode==='all')return true
-    return [...this.hashes].some(([sid,hashes])=>this.selected(sid)&&hashes.has(attachment[1]))
+    return [...this.hashes].some(([sid,hashes])=>this.selected(sid)&&(direction!=='send'||this.published?.has(sid)!==false)&&hashes.has(attachment[1]))
   }
   record(id,title,refs){this.catalog.set(id,title||id);this.hashes.set(id,new Set(refs.values()))}
 }
