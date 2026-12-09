@@ -6,7 +6,7 @@
 
 ## 安装
 
-两端都从 GitHub Release 下载相同版本的 **dsh-peer-sync-`<版本>`.tgz**，保留原文件。也可以从 npm 安装。Windows 使用 `dsh plugin --profile desktop add dsh-peer-sync@0.9.3`，安卓在 DSH Go 本机终端使用 `dsh plugin --profile web add dsh-peer-sync@0.9.3`。
+两端均从 GitHub Release 下载同一版本的 **dsh-peer-sync-`<版本>`.tgz**。
 
 - **Windows DSH**：首次使用先打开桌面版一次以初始化 profile，再完全退出 DSH（包括托盘），用 DSH 的 CLI 安装。已有 `dsh` 命令时，运行 `dsh plugin --profile desktop add "file:C:/路径/dsh-peer-sync-<版本>.tgz"`。桌面客户端自带的 CLI 一般在安装目录下的 `resources/runtime/cli/bin/dsh.cmd`。
 - **安卓 DSH Go**：把安装包放到手机的「下载」目录。在 **DSH Go 本机引擎的终端**运行 `dsh plugin --profile web add "file:/sdcard/Download/dsh-peer-sync-<版本>.tgz"`。
@@ -25,7 +25,7 @@
 - **传输方向**：在该配对的「设备设置」选择「双向手动同步」「本机为主」或「对端为主」。主设备开启「允许本机发送」后，每次仍由本人点「同步一次」发起。
 - **删除聊天**：主设备选择一条聊天，预览后确认删除本机或指定对端。对端可独立允许删除，存在不同续写的对端记录会保留。删除的文件在对应设备暂存七天。
 - **本机自动整理**：默认关闭。可在设备设置里打开。内容完全相同、符合归档条件的同步副本会进入 DSH 的归档列表。
-- **文件与插件**：共享文档可放在工作区的 `DSH-Shared`（常见格式，单个 16 MiB 以内）。插件传输沿用配对设置中的 `portablePlugins`、`autoInstallPlugins` 或 `syncAllPlugins`。同步插件本身在各设备分别升级。
+- **文件与插件**：共享文档可放在工作区的 `DSH-Shared`（常见格式，单个 16 MiB 以内）。在同步中心选设备，打开「选择插件」逐项勾选。每对设备独立保存。接收端可单独决定是否安装对端发来的插件。返回首页点「同步一次」。
 
 ## 兼容性和更新
 

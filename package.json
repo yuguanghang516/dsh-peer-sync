@@ -1,6 +1,6 @@
 {
   "name": "dsh-peer-sync",
-  "version": "0.9.3",
+  "version": "0.10.1",
   "description": "DSH LAN sync plugin: keep Windows DeepSeek Harness and Android DSH Go sessions, shared files and plugins in step over Wi-Fi.",
   "type": "module",
   "main": "index.js",
@@ -24,7 +24,8 @@
     "desktop-panel.js",
     "panel.html",
     "manual.js",
-    "trash.js"
+    "trash.js",
+    "plugins.js"
   ],
   "keywords": [
     "dsh-plugin",
@@ -100,6 +101,15 @@
           "title": {
             "zh": "设备设置",
             "en": "Device settings"
+          },
+          "icon": "refresh",
+          "placement": []
+        },
+        {
+          "id": "peer-plugins",
+          "title": {
+            "zh": "选择插件",
+            "en": "Choose plugins"
           },
           "icon": "refresh",
           "placement": []

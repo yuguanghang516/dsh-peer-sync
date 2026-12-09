@@ -7,6 +7,8 @@ import {startDesktopPanel} from './desktop-panel.js'
 import {collectAttachments,syncAttachments} from './attachments.js'
 import {scheduleUpdates} from './update.js'
 import {syncFiles,packAddons,receiveAddons} from './extras.js'
+import {pluginPolicy} from './policy.js'
+import {localPlugins} from './plugins.js'
 import {serve,exchange,manualRPC} from './lan.js'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
@@ -139,6 +141,7 @@ function startLink(ctx,cfg){
   link.describe=id=>trash.describe(ctx,cfg,id)
   link.erase=job=>trash.erase(ctx,cfg,job,links)
   const manual=new ManualSession(link,{prepare:()=>schedule('export'),apply:names=>schedule('import',new Set(names)),erase:link.erase})
+  link.syncBusy=()=>{manual.expire();return !!(manual.active||manual.pending)}
   link.request=(kind,args)=>{manual.request(kind,args);void pulse()}
   link.tick=()=>schedule('catalog').catch(e=>{link.error=e.message})
   cfg.lan={...cfg.lan,policy,manual,onContact:address=>{link.contact=Date.now();link.lastAddress=address}}
@@ -161,7 +164,8 @@ function startLink(ctx,cfg){
       await fs.mkdir(mine,{recursive:true})
       if(stage==='export'&&cfg.profileDirectory){
         const manifest=JSON.parse(await fs.readFile(path.join(cfg.profileDirectory,'package.json'),'utf8'))
-        const bundles=manifest.dsh?.profile?.bundles||[]
+        link.localPlugins=await localPlugins(cfg)
+        const bundles=[...new Set([...(manifest.dsh?.profile?.bundles||[]),...link.localPlugins.filter(p=>p.native).map(p=>p.name)])]
         const plugins=[]
         for(const name of bundles){
           if(typeof name!=='string'||!/^(@[a-z0-9-]+\/)?[a-z0-9-]+$/.test(name))continue
@@ -209,11 +213,14 @@ function startLink(ctx,cfg){
         for(const [id,entries] of sessionRefs)if(policy.selected(id))for(const [key,hash] of entries)refs.set(key,hash)
         const missing=await syncAttachments(attachmentRoot,mine,peer,refs)
         await atomic(path.join(directory,'attachment-status.json'),{missing})
-        await syncFiles(cfg,mine,peer,'export');await packAddons(cfg,mine)
+        await syncFiles(cfg,mine,peer,'export')
+        const failed=await packAddons(cfg,mine,pluginPolicy(policy.value,cfg))
+        link.pluginMessage=failed.length?'未能打包 / Could not pack: '+failed.join(', '):''
         return
       }
       await syncFiles(cfg,mine,peer,'import',offered)
-      await receiveAddons(cfg,peer,offered)
+      const failedPlugins=await receiveAddons(cfg,peer,offered,pluginPolicy(policy.value,cfg))
+      if(failedPlugins.length)link.pluginMessage='插件安装失败 / Could not install: '+failedPlugins.join(', ')
       const failures=[]
       const files=await fs.readdir(peer).catch(e=>{if(e.code==='ENOENT')return [];throw e})
       for(const name of files){

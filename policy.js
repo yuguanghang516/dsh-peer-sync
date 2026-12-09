@@ -12,7 +12,7 @@ const session=/^session-[a-z0-9-]{1,100}$/i
 export class LinkPolicy {
   constructor(cfg,other){
     this.cfg=cfg;this.other=other;this.file=path.join(cfg.exchange,'panel-settings.json')
-    this.value={mode:cfg.visualPair?'some':'all',ids:[],pushEnabled:false,allowDelete:false,selection:{v:0,by:''},conflicts:{},master:{role:'both',v:0,by:''}}
+    this.value={mode:cfg.visualPair?'some':'all',ids:[],pushEnabled:false,allowDelete:false,selection:{v:0,by:''},conflicts:{},master:{role:'both',v:0,by:''},pluginSync:cfg.syncAllPlugins?'all':(cfg.portablePlugins||[]).length?'selected':'off',pluginAllow:cfg.portablePlugins||[],pluginAutoInstall:cfg.autoInstallPlugins||[]}
     this.catalog=new Map();this.hashes=new Map();this.queue=Promise.resolve()
   }
   async load(){try{this.value={...this.value,...JSON.parse(await fs.readFile(this.file,'utf8'))}}catch(e){if(e.code!=='ENOENT')throw e}}
@@ -48,4 +48,13 @@ export class LinkPolicy {
     return [...this.hashes].some(([sid,hashes])=>this.selected(sid)&&hashes.has(attachment[1]))
   }
   record(id,title,refs){this.catalog.set(id,title||id);this.hashes.set(id,new Set(refs.values()))}
+}
+
+// 插件同步策略：off（不同步）/ selected（只同步名单）/ all（全量合并）
+export function pluginPolicy(value,cfg){
+  const v=value||{}
+  const mode=['all','selected','off'].includes(v.pluginSync)?v.pluginSync:(cfg.syncAllPlugins?'all':(cfg.portablePlugins||[]).length?'selected':'off')
+  const allow=Array.isArray(v.pluginAllow)?v.pluginAllow:(cfg.portablePlugins||[])
+  const auto=Array.isArray(v.pluginAutoInstall)?v.pluginAutoInstall:(cfg.autoInstallPlugins||[])
+  return {mode,allow,auto,receiveOffered:v.receiveOffered}
 }

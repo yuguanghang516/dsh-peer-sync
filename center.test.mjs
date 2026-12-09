@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import {createHash} from 'node:crypto'
+import {packAddons,receiveAddons} from './extras.js'
 import assert from 'node:assert/strict'
 import {pairingWorkspace} from './index.js'
 import {Pairing} from './pairing.js'
@@ -37,5 +39,28 @@ try{
  const restored=new LinkPolicy(hosts[0],'phone-b');await restored.load();assert.deepEqual(restored.value,pa.value)
  await pb.select(v=>{v.ids=[]});await fs.writeFile(path.join(bo,'session-one.json'),'{"new":true}');await exchange(cfg,bo,bi)
  assert.equal(await fs.readFile(path.join(ai,'session-one.json'),'utf8'),'{}')
+ const profile=path.join(root,'profile')
+ const first='fixture-selected',second='fixture-skipped'
+ const addon=name=>'addon-'+createHash('sha256').update(name).digest('hex')+'.json'
+ for(const name of [first,second]){
+   const dir=path.join(profile,'node_modules',name)
+   await fs.mkdir(dir,{recursive:true})
+   await fs.writeFile(path.join(dir,'package.json'),JSON.stringify({name,version:'1.0.0'}))
+ }
+ const addonConfig={...hosts[0],profileDirectory:profile,syncAllPlugins:true}
+ await fs.writeFile(path.join(ao,'plugins.json'),JSON.stringify([first,second].map(name=>({name,version:'1.0.0'}))))
+ assert.deepEqual(await packAddons(addonConfig,ao,{mode:'all'}),[])
+ assert.deepEqual(await packAddons(addonConfig,ao,{mode:'selected',allow:[first]}),[])
+ await exchange(cfg,bo,bi)
+ assert((await fs.readdir(bi)).includes(addon(first)))
+ assert(!(await fs.readdir(bi)).includes(addon(second)))
+ await receiveAddons({...clients[0],profileDirectory:profile},bi,new Set(['plugins.json',addon(first)]),{mode:'off',receiveOffered:true})
+ assert.equal((await fs.readdir(path.join(clients[0].exchange,'received-plugins')))[0],first+'-1.0.0.tgz')
+ await packAddons(addonConfig,ao,{mode:'off'})
+ await fs.rm(path.join(bi,addon(first)))
+ await exchange(cfg,bo,bi)
+ assert(!(await fs.readdir(bi)).includes(addon(first)))
+ assert.deepEqual(pa.preferences().pluginIds,undefined)
+ console.log('PASS selected plugin offer, stale cache exclusion, receive, and clearing selection')
  console.log('PASS invite, incorrect code rejection, mutual TLS peer transfer, primary agreement, selection in both directions, excluded attachment, deselection, persisted preferences')
 }finally{srv?.close();a.close();b.close();await fs.rm(root,{recursive:true,force:true})}

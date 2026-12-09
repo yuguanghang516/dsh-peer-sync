@@ -1,4 +1,7 @@
 import {organizerFor} from './organizer.js'
+import {pluginPolicy} from './policy.js'
+import {localPlugins,compareInventories} from './plugins.js'
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import net from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
@@ -39,6 +42,7 @@ export function setupCenter(ctx,home,defaults,start){
  const pick=()=>links.get(active)||links.values().next().value
  function state(english=false){
   const tr=(a,b)=>english?b:a,link=pick(),policy=link?.policy,v=policy?.value
+  const pp=link?pluginPolicy(v,link.cfg):{mode:'off',allow:[],auto:[]}
   const name=l=>l.cfg.remoteName||({android:'Android · DSH Go',windows:'Windows · DSH','phone-a':'Android A','phone-b':'Android B'}[l.other])
   const devices=[...links.values()].slice(0,30).map(l=>{
    const ago=l.contact?Math.floor((Date.now()-l.contact)/1000):Infinity
@@ -65,6 +69,21 @@ export function setupCenter(ctx,home,defaults,start){
   for(const l of peers)if(!allDevices.some(row=>row.action?.id==='device'&&row.action.args.key===linkKey(l.cfg))){
    allDevices.push(row((l===link?'✓ ':'')+name(l),tr('已配对 · 离线','Paired · Offline'),'device',{key:linkKey(l.cfg)}))
   }
+  let pluginRows=[]
+  if(link){
+   const remote=link.remotePlugins||[]
+   const local=link.localPlugins||[]
+   const rows=compareInventories(local,remote)
+   const allowed=new Set(pp.allow),auto=new Set(pp.auto),key=linkKey(link.cfg)
+   const checked=id=>pp.mode==='all'||(pp.mode==='selected'&&allowed.has(id))
+   pluginRows=rows.map(r=>row(
+     (checked(r.name)?'☑ ':'☐ ')+r.name,
+     [r.mine?tr('本机 ','Local ')+r.mine:tr('本机未装','Not here'),r.remote?tr('对端 ','Peer ')+r.remote:''].filter(Boolean).join(' · ')+
+       (auto.has(r.name)?tr(' · 自动装',' · auto'):''),
+     'pluginToggle',{name:r.name,key}))
+   const onlyLocal=local.filter(p=>!remote.some(q=>q.name===p.name)&&p.name!=='dsh-peer-sync'&&(p.enabled||p.native))
+   for(const p of onlyLocal)pluginRows.push(row((checked(p.name)?'☑ ':'☐ ')+p.name,tr('仅本机 · ','Only here · ')+p.version,'pluginToggle',{name:p.name,key}))
+  }
   const entries=[...(policy?.catalog||[])].filter(([id,t])=>(t+' '+id).toLowerCase().includes(query.toLowerCase()))
   const count=Math.max(1,Math.ceil(entries.length/12));page=Math.min(page,count-1)
   const preferred=new Set(Object.entries(v?.conflicts||{}).map(([branch,original])=>v.master.role===link.other?branch:v.master.role===link.cfg.device?original:''))
@@ -85,7 +104,15 @@ export function setupCenter(ctx,home,defaults,start){
   const target=link?(v.master.role===link.other?tr('请到主设备 ','Start on ')+name(link):v.master.role===link.cfg.device?tr('本机 → ','This device → ')+name(link):tr('本机 ⇄ ','This device ⇄ ')+name(link)):tr('先配对一台设备','Pair a device first')
   const selectionText=link?(v.mode==='all'?tr('全部聊天','All chats'):tr('选中的聊天','Selected chats'))+' · '+tr('本机 ','Local ')+selectedCount+tr(' 段',''):''
   const workspace=link?tr('本机工作区  ','Local workspace  ')+link.cfg.workspace:''
-  return {target,workspace,selectionText,allDevices,controls,deleteChats,preview,devices,wifi,wifiStatus:scanError|| (wifi.length?tr('同一局域网 · ','Local network · ')+wifi.length:tr('暂未发现在线设备','No devices found yet')),chats,master,
+  const pluginMode=pp.mode==='all'?tr('全部插件','All plugins'):pp.mode==='selected'?tr('只同步名单 ','Selected only ')+pp.allow.length+tr(' 个',' items'):tr('不同步','Off')
+  if(link)controls.push(row(tr('插件同步','Plugin sync'),pluginMode,'openPlugins'))
+  const pluginText=link?tr('插件同步 ','Plugins ')+pluginMode:''
+  const receivePlugins=link?[row(tr('接收并安装对端发来的插件','Install plugins sent by peer'),
+   (v.receiveOffered??(pp.mode==='all'))?tr('已开 · 点击关闭','On · Tap to turn off'):
+   v.receiveOffered===undefined&&pp.mode==='selected'?tr('仅接收勾选的插件 · 点击接收对端发送项','Selected only · Tap to accept peer offers'):tr('已关 · 点击开启','Off · Tap to turn on'),
+   'pluginReceive',{key:linkKey(link.cfg)})]:[]
+  const pluginHelp=tr('点击插件勾选或取消。每对设备单独保存，手动同步时传输。','Tap a plugin to select it. Each pair saves its own selection for manual sync.')
+  return {target,workspace,pluginText,receivePlugins,pluginHelp,pluginMessage:link?.pluginMessage||'',pluginMode,pluginRows,pluginSync:pp.mode,pluginAllow:pp.allow,pluginAuto:pp.auto,selectionText,allDevices,controls,deleteChats,preview,devices,wifi,wifiStatus:scanError|| (wifi.length?tr('同一局域网 · ','Local network · ')+wifi.length:tr('暂未发现在线设备','No devices found yet')),chats,master,
    transferMode:tr('手动同步','Manual sync')+' · '+(v?.pushEnabled?tr('主设备发送已开','Primary sending on'):tr('主设备发送已关','Primary sending off'))+' · '+(v?.allowDelete?tr('允许对端主设备删除','Peer deletion allowed'):tr('对端删除已关','Peer deletion off')),
    deleteInfo:deletion&&link&&deletion.key===linkKey(link.cfg)?tr('待确认删除：','Confirm removal: ')+deletion.title+' · '+tr('本机或 ','This device or ')+name(link):deleteMode?tr('点一条聊天预览删除','Tap one chat to review deletion'):'',
    deleteActions:deletion&&link&&deletion.key===linkKey(link.cfg)?[row(tr('确认删除本机这一条','Delete this local chat'),deletion.title,'deleteLocal',{key:deletion.key,nonce:deletion.nonce}),row(tr('确认只删除对端这一条','Delete only on peer'),name(link),'deletePeer',{key:deletion.key,nonce:deletion.nonce}),row(tr('取消','Cancel'),'','cancelDelete')]:[],
@@ -97,6 +124,14 @@ export function setupCenter(ctx,home,defaults,start){
    form:{address,code:'',query},key:link?linkKey(link.cfg):''}
  }
  const notify=()=>{for(const f of listeners)f()}
+ async function syncPluginCfg(l){
+  try{l.localPlugins=await localPlugins(l.cfg)}catch(e){l.note=e.message}
+ }
+ function loadRemotePlugins(l){
+  const file=path.join(l.cfg.exchange,{windows:'android',android:'windows','phone-a':'phone-b','phone-b':'phone-a'}[l.cfg.device]||'','plugins.json')
+  return fs.readFile(file,'utf8').then(t=>JSON.parse(t)).then(v=>{l.remotePlugins=Array.isArray(v)?v:[]}).catch(()=>{l.remotePlugins=l.remotePlugins||[]})
+ }
+ const refreshPlugins=l=>Promise.all([syncPluginCfg(l),loadRemotePlugins(l)])
  function scan(force=false){
   if(scanning)return scanning
   if(!force&&Date.now()-lastScan<12000)return Promise.resolve()
@@ -115,6 +150,29 @@ export function setupCenter(ctx,home,defaults,start){
   else if(a==='next')page++
   else if(a==='prev')page=Math.max(0,page-1)
   else if(a==='organizeOn'||a==='organizeOff'){await organizer.set(a==='organizeOn');if(l)void l.tick()}
+  else if(a==='pluginRefresh'){if(l)await refreshPlugins(l)}
+  else if(['pluginOff','pluginAll','pluginSelected','pluginToggle','pluginReceive','pluginClear'].includes(a)){
+   if(!l)throw Error('请先选择配对设备 / Select a device')
+   if(l.syncBusy?.())throw Error('请等本次同步结束 / Sync in progress')
+   const names=new Set([...(l.localPlugins||[]).filter(x=>x.enabled||x.native),...(l.remotePlugins||[])].map(x=>x.name))
+   names.delete('dsh-peer-sync')
+   if(a==='pluginToggle'&&!names.has(args.name))throw Error('插件已不在清单 / Plugin not in list')
+   await p.change(v=>{
+    if(a==='pluginReceive'){v.receiveOffered=!(v.receiveOffered??(v.pluginSync==='all'));return}
+    if(a==='pluginClear'){v.pluginSync='selected';v.pluginAllow=[];v.pluginAutoInstall=[];return}
+    if(a==='pluginToggle'){
+     const ids=new Set(v.pluginSync==='all'?names:v.pluginSync==='off'?[]:v.pluginAllow)
+     if(ids.has(args.name))ids.delete(args.name)
+     else ids.add(args.name)
+     v.pluginSync='selected'
+     v.pluginAllow=[...ids]
+     v.pluginAutoInstall=[...ids]
+     return
+    }
+    v.pluginSync=a==='pluginOff'?'off':a==='pluginAll'?'all':'selected'
+   })
+   l.pluginMessage=''
+  }
   else if(!l)throw Error('请先选择配对设备 / Select a device')
   else if(a==='sync'){l.request(p.value.master.role==='both'?'both':'push')}
   else if(['pushOn','pushOff','deleteAuthOn','deleteAuthOff'].includes(a)){
@@ -145,27 +203,29 @@ export function setupCenter(ctx,home,defaults,start){
    });void l.tick()}
   notify()
  }
- const act=['pushOn','pushOff','deleteAuthOn','deleteAuthOff','cancelDelete','deleteMode','previewDelete','deleteLocal','deletePeer','organizeOn','organizeOff','device','scan','near','invite','join','search','next','prev','sync','both','local','peer','all','some','toggle']
+ const act=['pushOn','pushOff','deleteAuthOn','deleteAuthOff','cancelDelete','deleteMode','previewDelete','deleteLocal','deletePeer','organizeOn','organizeOff','pluginOff','pluginAll','pluginSelected','pluginToggle','pluginReceive','pluginRefresh','pluginClear','device','scan','near','invite','join','search','next','prev','sync','both','local','peer','all','some','toggle']
  ctx.inject?.(['dshGo'],c=>{
-  for(const [id,kind] of [['peer-home','home'],['peer-pair','pair'],['peer-chats','chats'],['peer-settings','settings'],['peer-roles','roles'],['peer-delete','delete']]){
+  for(const [id,kind] of [['peer-home','home'],['peer-pair','pair'],['peer-chats','chats'],['peer-plugins','plugins'],['peer-settings','settings'],['peer-roles','roles'],['peer-delete','delete']]){
    c.dshGo.panel(id,{view:(_s,caps)=>{
     const tr=(a,b)=>en(caps)?b:a,btn=(a,b,k)=>[tr(a,b),k]
     const form=(submit,label,fields)=>({type:'form',submit,submitLabel:label,children:fields.map(([key,title])=>({type:'textField',label:title,bind:'data.form.'+key,maxLength:100}))})
     const primary=(label,action)=>({type:'actions',items:[{label,action,style:'primary'}]})
     const search=form('search',tr('搜索','Search'),[['query',tr('聊天标题','Chat title')]])
     const pages=buttons(btn('上一页','Previous','prev'),btn('下一页','Next','next'))
-    const home=[text('wifiStatus'),list('allDevices'),text('target'),text('selectionText'),primary(tr('同步一次','Sync once'),'sync'),buttons(btn('选择聊天','Choose chats','openChats'),btn('设备设置','Device settings','openSettings')),buttons(btn('配对新设备','Pair a device','openPair'),btn('刷新设备','Refresh','scan'))]
+    const home=[text('wifiStatus'),list('allDevices'),text('target'),text('selectionText'),text('pluginText'),text('pluginMessage'),primary(tr('同步一次','Sync once'),'sync'),buttons(btn('选择聊天','Choose chats','openChats'),btn('选择插件','Choose plugins','openPlugins'),btn('设备设置','Device settings','openSettings')),buttons(btn('配对新设备','Pair a device','openPair'),btn('刷新设备','Refresh','scan'))]
     const chats=[text('target'),text('scope'),buttons(btn('全部聊天','All chats','all'),btn('只同步勾选项','Selected only','some')),search,list('chats'),pages]
     const settings=[text('target'),text('workspace'),list('controls')]
+    const plugins=[text('target'),text('pluginText'),text('pluginHelp'),buttons(btn('不同步','Off','pluginOff'),btn('全部','All','pluginAll'),btn('仅勾选','Selected','pluginSelected')),list('pluginRows'),buttons(btn('清空勾选','Clear selection','pluginClear')),list('receivePlugins'),text('pluginMessage')]
     const roles=[text('target'),buttons(btn('双向手动同步','Manual two-way','both'),btn('本机为主','This device primary','local'),btn('对端为主','Peer primary','peer'))]
     const remove=[text('target'),text('deleteInfo'),list('deleteActions'),search,list('deleteChats'),pages]
     const pair=[buttons(btn('创建邀请','Create invite','invite'),btn('查找附近设备','Find nearby','scan')),text('invitation'),list('nearby'),form('join',tr('确认配对','Pair'),[['address',tr('对方地址和端口','Peer IP:port')],['code',tr('20 位邀请码','20-character invitation code')]])]
-    const children={home,chats,settings,roles,delete:remove,pair}[kind]
+    const children={home,chats,plugins,settings,roles,delete:remove,pair}[kind]
     return {v:2,type:'stack',children:[...children,text('last')]}
-   },data:(_s,emit,caps)=>{const f=()=>emit(state(en(caps)));listeners.add(f);const refresh=()=>{f();if(kind==='home'||kind==='pair')void scan()};refresh();const t=setInterval(refresh,15000);return ()=>{clearInterval(t);listeners.delete(f)}},
+   },data:(_s,emit,caps)=>{const f=()=>emit(state(en(caps)));listeners.add(f);const refresh=()=>{const l=pick();if(l&&kind==='plugins')void refreshPlugins(l).then(f);f();if(kind==='home'||kind==='pair')void scan()};refresh();const t=setInterval(refresh,15000);return ()=>{clearInterval(t);listeners.delete(f)}},
    actions:{openSettings:()=>({open:'panel:peer-settings'}),openRoles:()=>({open:'panel:peer-roles'}),
     pairFromHome:(_s,e)=>{address=e.value?.address||'';return {open:'panel:peer-pair'}},
     openDelete:()=>{deletion=null;deleteMode=true;page=0;query='';return {open:'panel:peer-delete'}},
+    openPlugins:()=>({open:'panel:peer-plugins'}),
     openChats:()=>{deletion=null;deleteMode=false;page=0;query='';return {open:'panel:peer-chats'}},
     openPair:()=>({open:'panel:peer-pair'}),...Object.fromEntries(act.map(a=>[a,async(_s,e)=>{const v=e.value||{},vals=v.values||{};await action(a,{...v,...Object.fromEntries(Object.entries(vals).map(([k,x])=>[k.split('.').pop(),x]))});return a==='near'?{patch:{form:{address,code:''}}}:{refresh:true}}]))}})
   }

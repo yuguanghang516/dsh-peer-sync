@@ -65,9 +65,9 @@ const sharedPlugin = name => typeof name === 'string' && pluginName.test(name) &
 async function packagePlugin(cfg,mine,name) {
   const root=path.join(cfg.profileDirectory,'node_modules',name)
   const contents=await get(path.join(root,'package.json'))
-  if(!contents)return
+  if(!contents)throw Error('Plugin package is unavailable')
   const manifest=JSON.parse(contents)
-  if(manifest.name!==name)return
+  if(manifest.name!==name)throw Error('Plugin package is unavailable')
   const id=sha(name),out=path.join(mine,'addon-'+id+'.json'),marker=path.join(cfg.exchange,'packed-'+id)
   if((await get(marker))?.toString()===manifest.version && await fs.stat(out).catch(()=>null))return
   const stage=await fs.mkdtemp(path.join(cfg.exchange,'pack-'))
@@ -76,7 +76,7 @@ async function packagePlugin(cfg,mine,name) {
     let result
     if(process.platform==='win32'){
       // cmd receives only fixed arguments. npm writes the archive in the private staging directory.
-      result=await run('cmd.exe',['/d','/c','npm.cmd pack --ignore-scripts --offline --json --pack-destination "%npm_config_pack_destination%"'],{cwd:root,env:{...process.env,npm_config_pack_destination:stage},timeout:60000})
+      result=await run('cmd.exe',['/d','/c','npm.cmd pack --ignore-scripts --offline --json'],{cwd:root,env:{...process.env,npm_config_pack_destination:stage},timeout:60000})
     }else{result=await run('npm',args,{cwd:root,timeout:60000})}
     const [archive]=JSON.parse(result.stdout)
     const bytes=await fs.readFile(path.join(stage,path.basename(archive.filename)))
@@ -117,18 +117,35 @@ async function packSelectedAddons(cfg,mine){
     }finally{await fs.rm(stage,{recursive:true,force:true})}
   }
 }
-export async function packAddons(cfg,mine){
-  if(!cfg.syncAllPlugins)return packSelectedAddons(cfg,mine)
-  const names=JSON.parse(await fs.readFile(path.join(mine,'plugins.json'))).map(p=>p.name)
+export async function packAddons(cfg,mine,policy){
+  const plan=policy||{mode:cfg.syncAllPlugins?'all':((cfg.portablePlugins||[]).length?'selected':'off'),allow:cfg.portablePlugins||[]}
+  if(plan.mode==='off'){await pruneAddons(mine,new Set());return []}
+  const inventory=JSON.parse(await fs.readFile(path.join(mine,'plugins.json')))
+  const names=inventory.filter(p=>p.version&&(plan.mode==='all'||plan.allow.includes(p.name))).map(p=>p.name)
+  const keep=new Set()
+  const failed=[]
   for(const name of names.filter(sharedPlugin)){
-    try{await packagePlugin(cfg,mine,name)}catch(e){
+    try{await packagePlugin(cfg,mine,name);keep.add('addon-'+sha(name)+'.json')}catch(e){
+      failed.push(name)
       await write(path.join(cfg.exchange,'plugin-pack-status-'+sha(name)+'.json'),JSON.stringify({plugin:name,error:e.message.split('\n')[0]}))
     }
+  }
+  await pruneAddons(mine,keep)
+  return failed
+}
+
+// 策略收紧后，把上一轮留下、这次不在计划里的插件包删掉，避免照旧发出去。
+async function pruneAddons(mine,keep){
+  let names
+  try{names=await fs.readdir(mine)}catch(e){if(e.code==='ENOENT')return;throw e}
+  for(const file of names){
+    if(!/^addon-[a-f0-9]{64}\.json$/.test(file)||keep.has(file))continue
+    await fs.rm(path.join(mine,file),{force:true})
   }
 }
 
 async function enableBundled(cfg,inventory){
-  if(!cfg.syncAllPlugins || !['phone-a','phone-b','android'].includes(cfg.device))return
+  if(!['phone-a','phone-b','android'].includes(cfg.device))return
   const file=path.join(cfg.profileDirectory,'package.json')
   const original=await fs.readFile(file,'utf8'),manifest=JSON.parse(original)
   const bundles=manifest.dsh?.profile?.bundles
@@ -145,9 +162,14 @@ async function enableBundled(cfg,inventory){
   await write(file,JSON.stringify(manifest,null,2)+'\n')
 }
 
-export async function receiveAddons(cfg,peer,offered){
-  const inventory=cfg.syncAllPlugins&&(!offered||offered.has('plugins.json')) ? JSON.parse(await get(path.join(peer,'plugins.json'))||'[]') : []
-  const names=cfg.syncAllPlugins ? inventory.map(p=>p.name) : cfg.portablePlugins||[]
+export async function receiveAddons(cfg,peer,offered,policy){
+  const plan=policy||{mode:cfg.syncAllPlugins?'all':((cfg.portablePlugins||[]).length?'selected':'off'),allow:cfg.portablePlugins||[],auto:cfg.autoInstallPlugins||[]}
+  if(plan.receiveOffered===false||(plan.mode==='off'&&!plan.receiveOffered))return []
+  const all=plan.mode==='all'
+  const receiveAny=all||plan.receiveOffered
+  const failed=[]
+  const inventory=receiveAny&&(!offered||offered.has('plugins.json')) ? JSON.parse(await get(path.join(peer,'plugins.json'))||'[]') : []
+  const names=receiveAny ? inventory.map(p=>p.name) : (plan.allow||[])
   for(const pkg of names.filter(sharedPlugin)){
     try{
       if(offered&&!offered.has('addon-'+sha(pkg)+'.json'))continue
@@ -158,13 +180,40 @@ export async function receiveAddons(cfg,peer,offered){
       const file=path.join(cfg.exchange,'received-plugins',pkg.replace(/^@/,'').replace('/','-')+'-'+v.version+'.tgz')
       const exists=await get(file)
       if(!exists||sha(exists)!==v.hash)await write(file,b)
-      if(!cfg.syncAllPlugins && !cfg.autoInstallPlugins?.includes(pkg))continue
+      if(!receiveAny && !(plan.auto||[]).includes(pkg))continue
       await alignPlugin(cfg,pkg,v,file)
     }catch(e){
+      failed.push(pkg)
       await write(path.join(cfg.exchange,'plugin-install-status-'+sha(pkg)+'.json'),JSON.stringify({plugin:pkg,error:e.message.split('\n')[0]}))
     }
   }
-  await enableBundled(cfg,inventory)
+  if(all)await enableBundled(cfg,inventory)
+  const installed=inventory.filter(({name})=>sharedPlugin(name)&&!failed.includes(name)&&offered?.has('addon-'+sha(name)+'.json'))
+  if(receiveAny)await enableReceived(cfg,installed)
+  return failed
+}
+
+// 第三方插件收到后要写进 profile 的 bundles，重启引擎才会加载。
+async function enableReceived(cfg,inventory){
+  const profile=path.join(cfg.profileDirectory,'package.json')
+  const original=await fs.readFile(profile,'utf8').catch(()=>null)
+  if(!original)return
+  const manifest=JSON.parse(original)
+  const bundles=manifest.dsh?.profile?.bundles
+  if(!Array.isArray(bundles))return
+  let changed=false
+  for(const {name} of inventory){
+    if(!sharedPlugin(name)||name.startsWith('@deepseek-ai/')||bundles.includes(name))continue
+    const info=await get(path.join(cfg.profileDirectory,'node_modules',name,'package.json'))
+    if(!info)continue
+    let local
+    try{local=JSON.parse(info)}catch{continue}
+    if(local.name!==name||!local.dsh?.bundle?.patch)continue
+    bundles.push(name);changed=true
+  }
+  if(!changed)return
+  if(await fs.readFile(profile,'utf8')!==original)return
+  await write(profile,JSON.stringify(manifest,null,2)+'\n')
 }
 
 const retryAfter=new Map()
@@ -188,7 +237,7 @@ async function alignPlugin(cfg,name,remote,file){
   if(meta.name!==name||meta.version!==remote.version||meta.os||meta.cpu||meta.scripts?.install||meta.scripts?.postinstall||meta.scripts?.preinstall)throw Error('Plugin requires manual installation')
   const profile=path.basename(cfg.profileDirectory)
   const args=['plugin','--profile',profile,'add','file:'+file]
-  const env={...process.env,npm_config_fetch_retries:'0'}
+  const env={...process.env,npm_config_fetch_retries:'0',npm_config_ignore_scripts:'true'}
   if(process.platform==='win32'){
     const entry=path.join(path.dirname(process.execPath),'resources','app','dsh','node_modules','@deepseek-ai','dsh-desktop-host','lib','cli.js')
     await fs.access(entry)

@@ -6,7 +6,7 @@ Manually sync selected chats between DeepSeek Harness on Windows and DSH Go on A
 
 ## Install
 
-Download the same **dsh-peer-sync-`<version>`.tgz** from the GitHub release on both devices. You can also install from npm. Use `dsh plugin --profile desktop add dsh-peer-sync@0.9.3` on Windows or `dsh plugin --profile web add dsh-peer-sync@0.9.3` in the DSH Go local engine terminal.
+Download the same version of **dsh-peer-sync-`<version>`.tgz** from GitHub Releases on both devices.
 
 - **Windows DSH**: Open the desktop app once to initialize its profile, then fully quit it, including the tray process. Run `dsh plugin --profile desktop add "file:C:/path/dsh-peer-sync-<version>.tgz"`. The desktop app typically ships its CLI at `resources/runtime/cli/bin/dsh.cmd` inside its installation directory.
 - **Android DSH Go**: Save the package to Downloads. In the DSH Go local engine terminal run `dsh plugin --profile web add "file:/sdcard/Download/dsh-peer-sync-<version>.tgz"`.
@@ -34,3 +34,5 @@ The package declares Node.js 20 or later and DSH engine `>=0.2.2-rc.1 <0.3.0-0`.
 Advanced users can still use [pair.py](pair.py) for manual configuration. To check for updates from a profile directory, run `node node_modules/dsh-peer-sync/update.js`. Add `--download` to download and verify the GitHub release asset.
 
 Created by [yuguanghang516](https://github.com/yuguanghang516). Report version details and symptoms in [Issues](https://github.com/yuguanghang516/dsh-peer-sync/issues).
+
+Choose a device and open **Choose plugins** to select specific packages. The receiving device can enable installation for packages sent by its peer. Start with **Sync once**.
