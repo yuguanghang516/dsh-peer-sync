@@ -58,6 +58,18 @@
       },
       "versions": [
         {
+          "version": "0.10.6",
+          "publishTimestamp": 1796837974,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/yuguanghang516/dsh-peer-sync",
+            "commit": "6ac1446df7eb60bf4845bb6cd51b5e4a78e93b27"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        },
+        {
           "version": "0.10.1",
           "publishTimestamp": 1796824117,
           "source": {
