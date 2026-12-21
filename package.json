@@ -112,33 +112,6 @@
           },
           "icon": "refresh",
           "placement": []
-        },
-        {
-          "id": "peer-plugins",
-          "title": {
-            "zh": "选择插件",
-            "en": "Choose plugins"
-          },
-          "icon": "refresh",
-          "placement": []
-        },
-        {
-          "id": "peer-roles",
-          "title": {
-            "zh": "传输方向",
-            "en": "Direction"
-          },
-          "icon": "refresh",
-          "placement": []
-        },
-        {
-          "id": "peer-delete",
-          "title": {
-            "zh": "删除聊天",
-            "en": "Delete a chat"
-          },
-          "icon": "refresh",
-          "placement": []
         }
       ]
     }
