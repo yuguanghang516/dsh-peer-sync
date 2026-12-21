@@ -1,25 +1,17 @@
-name: Publish v0.10.7
+name: Update v0.10.7 release notes
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release-0.10.7.yml']
+    paths: ['docs/releases/v0.10.7.md']
 permissions:
   contents: write
 jobs:
-  release:
+  notes:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0304995698eca633442b96c3bb20e2f41100c8a9
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.3'
-      - run: |
-          npm pack --ignore-scripts
-          echo 'a4996c6d46dea6bfb5fc07290abef119f62aeccf2f326d59cb07fcb2d477e037  dsh-peer-sync-0.10.7.tgz' | sha256sum --check
-      - env:
+      - run: gh release edit v0.10.7 --notes-file docs/releases/v0.10.7.md
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create v0.10.7 dsh-peer-sync-0.10.7.tgz --target 0304995698eca633442b96c3bb20e2f41100c8a9 --title 'DSH Peer Sync v0.10.7' --notes '适配 DSH 0.3 和安卓四面板限制，更新桌面同步面板。两端请安装同一版本。已在 rc.2 和 rc.4 跑过自动测试，Windows 和安卓双真机联调待完成。'
