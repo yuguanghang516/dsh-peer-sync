@@ -8,7 +8,8 @@
 
 两端均从 GitHub Release 下载同一版本的 **dsh-peer-sync-`<版本>`.tgz**。
 
-- **Windows DSH**：首次使用先打开桌面版一次以初始化 profile，再完全退出 DSH（包括托盘），用 DSH 的 CLI 安装。已有 `dsh` 命令时，运行 `dsh plugin --profile desktop add "file:C:/路径/dsh-peer-sync-<版本>.tgz"`。桌面客户端自带的 CLI 一般在安装目录下的 `resources/runtime/cli/bin/dsh.cmd`。
+- **Windows DSH 0.3**：将安装包解压到固定目录。打开桌面端插件管理器，选择安装插件，在「包名或地址」中输入包含 `package.json` 的本地目录（通常是解压后的 `package` 文件夹）。安装后保留该目录。独立版 DSH CLI 无法管理 Electron 桌面配置。
+- **Windows DSH 0.2**：首次使用先打开桌面版一次以初始化 profile，再完全退出 DSH（包括托盘），用 DSH 的 CLI 安装。已有 `dsh` 命令时，运行 `dsh plugin --profile desktop add "file:C:/路径/dsh-peer-sync-<版本>.tgz"`。桌面客户端自带的 CLI 一般在安装目录下的 `resources/runtime/cli/bin/dsh.cmd`。
 - **安卓 DSH Go**：把安装包放到手机的「下载」目录。在 **DSH Go 本机引擎的终端**运行 `dsh plugin --profile web add "file:/sdcard/Download/dsh-peer-sync-<版本>.tgz"`。
 
 命令中的 `<版本>` 换成下载文件的实际版本号。安装后重启各自的本机引擎，再在两端各打开一个 DSH 工作区。
@@ -29,7 +30,7 @@
 
 ## 兼容性和更新
 
-包声明 Node.js 20 或以上、DSH 引擎 `>=0.2.2-rc.1 <0.3.0-0`。手机需要支持插件面板的 DSH Go 和本机引擎。访客网络、路由器的设备隔离或 VPN 可能影响发现和连接。
+包声明 Node.js 20 或以上、DSH 引擎 `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.2 <0.4.0-0`。手机需要支持插件面板的 DSH Go 和本机引擎。访客网络、路由器的设备隔离或 VPN 可能影响发现和连接。
 
 旧版手动配置可继续保留在本机。高级用户仍可用 [pair.py](pair.py) 创建配置或查看 `peer-sync-settings.json`。配对密钥和账号凭据留在本机。检查更新时，在相应 profile 运行 `node node_modules/dsh-peer-sync/update.js`，加 `--download` 可下载经过 SHA‑256 校验的 GitHub Release 安装包。
 

@@ -268,28 +268,87 @@ export function setupCenter(ctx,home,defaults,start){
   notify()
  }
  const act=['retryImport','acceptWithPlugins','chooseWorkspace','acceptSync','declineSync','pushOn','pushOff','deleteAuthOn','deleteAuthOff','cancelDelete','deleteMode','previewDelete','deleteLocal','deletePeer','organizeOn','organizeOff','pluginOff','pluginAll','pluginSelected','pluginToggle','pluginReceive','pluginRefresh','pluginClear','device','scan','near','invite','join','search','next','prev','sync','both','local','peer','all','some','toggle']
+ // DSH Go registers at most four panels. Keep the settings view static
+ // and switch its data rows so already-open panels update on navigation.
+ let section='settings',filter='',pluginPage=0
+ function settingsPage(next,from){
+  section=next
+  deletion=null
+  deleteMode=next==='delete'
+  pluginPage=0
+  filter=query=''
+  page=0
+  const link=pick()
+  if(next==='plugins'&&link)void refreshPlugins(link).then(notify)
+  notify()
+  return from==='settings'?{refresh:true}:{open:'panel:peer-settings'}
+ }
+ function settingsData(english){
+  const data=state(english)
+  const tr=(zh,en)=>english?en:zh
+  const option=(zh,en,id)=>row(tr(zh,en),'',id)
+  const back=option('返回设备设置','Back to device settings','openSettings')
+  const matches=item=>item.title.toLowerCase().includes(filter.toLowerCase())
+  let rows=data.controls.filter(matches)
+  if(section==='roles')rows=[back,option('双向手动同步','Manual two-way','both'),
+   option('本机为主','This device primary','local'),option('对端为主','Peer primary','peer')]
+  if(section==='plugins'){
+   const filtered=data.pluginRows.filter(matches)
+   pluginPage=Math.min(pluginPage,Math.max(0,Math.ceil(filtered.length/12)-1))
+   const start=pluginPage*12
+   rows=[back,row(data.pluginText,data.pluginHelp),
+   option('不同步','Off','pluginOff'),option('全部','All','pluginAll'),
+   option('仅勾选','Selected','pluginSelected'),option('清空勾选','Clear selection','pluginClear'),
+   ...data.receivePlugins,...filtered.slice(start,start+12)]
+   if(start)rows.push(option('上一页','Previous','pluginPrev'))
+   if(start+12<filtered.length)rows.push(option('下一页','Next','pluginNext'))
+  }
+  if(section==='delete')rows=[back,row(tr('删除聊天','Delete a chat'),data.deleteInfo),
+   ...data.deleteActions,...data.deleteChats,option('上一页','Previous','prev'),option('下一页','Next','next')]
+  return {target:data.target,workspace:data.workspace,settingsRows:rows,form:{filter},
+   last:[section==='plugins'&&data.pluginMessage,data.last].filter(Boolean).join(' · ')}
+ }
  ctx.inject?.(['dshGo'],c=>{
-  for(const [id,kind] of [['peer-home','home'],['peer-pair','pair'],['peer-chats','chats'],['peer-plugins','plugins'],['peer-settings','settings'],['peer-roles','roles'],['peer-delete','delete']]){
+  // Send only bound fields to keep each native data frame under the host limit.
+  const fields={
+   home:['target','homeLine','mobileRows','last'],
+   chats:['target','scope','chats','form','last'],
+   pair:['workspaceChoices','invitation','nearby','form','last']
+  }
+  function panelData(kind,english){
+   if(kind==='settings')return settingsData(english)
+   const data=state(english)
+   return Object.fromEntries(fields[kind].map(key=>[key,data[key]]))
+  }
+  for(const [id,kind] of [['peer-home','home'],['peer-pair','pair'],['peer-chats','chats'],['peer-settings','settings']]){
    c.dshGo.panel(id,{view:(_s,caps)=>{
     const tr=(a,b)=>en(caps)?b:a,btn=(a,b,k)=>[tr(a,b),k]
     const form=(submit,label,fields)=>({type:'form',submit,submitLabel:label,children:fields.map(([key,title])=>({type:'textField',label:title,bind:'data.form.'+key,maxLength:100}))})
-    const primary=(label,action)=>({type:'actions',items:[{label,action,style:'primary'}]})
+    const primary=(label,action)=>({type:'actions',items:[{label,action}]})
     const search=form('search',tr('搜索','Search'),[['query',tr('聊天标题','Chat title')]])
     const pages=buttons(btn('上一页','Previous','prev'),btn('下一页','Next','next'))
     const home=[text('target'),text('homeLine'),primary(tr('同步一次','Sync once'),'sync'),list('mobileRows')]
     const chats=[text('target'),text('scope'),buttons(btn('全部聊天','All chats','all'),btn('只同步勾选项','Selected only','some')),search,list('chats'),pages]
-    const settings=[text('target'),text('workspace'),list('controls')]
-    const plugins=[text('target'),text('pluginText'),text('pluginHelp'),buttons(btn('不同步','Off','pluginOff'),btn('全部','All','pluginAll'),btn('仅勾选','Selected','pluginSelected')),list('pluginRows'),buttons(btn('清空勾选','Clear selection','pluginClear')),list('receivePlugins'),text('pluginMessage')]
-    const roles=[text('target'),buttons(btn('双向手动同步','Manual two-way','both'),btn('本机为主','This device primary','local'),btn('对端为主','Peer primary','peer'))]
-    const remove=[text('target'),text('deleteInfo'),list('deleteActions'),search,list('deleteChats'),pages]
+    const settings=[text('target'),text('workspace'),
+     form('filterSettings',tr('搜索','Search'),[['filter',tr('设置、插件或聊天','Settings, plugins or chats')]]),list('settingsRows')]
     const pair=[{type:'text',text:tr('选择本机要同步的工作区','Choose the local workspace to sync')},list('workspaceChoices'),buttons(btn('创建邀请','Create invite','invite'),btn('查找附近设备','Find nearby','scan')),text('invitation'),list('nearby'),form('join',tr('确认配对','Pair'),[['address',tr('对方地址和端口','Peer IP:port')],['code',tr('20 位邀请码','20-character invitation code')]])]
-    const children={home,chats,plugins,settings,roles,delete:remove,pair}[kind]
+    const children={home,chats,settings,pair}[kind]
     return {v:2,type:'stack',children:[...children,text('last')]}
-   },data:(_s,emit,caps)=>{const f=()=>emit(state(en(caps)));listeners.add(f);const refresh=()=>{const l=pick();if(l&&kind==='plugins')void refreshPlugins(l).then(f);f();if(kind==='home'||kind==='pair')void scan()};refresh();const t=setInterval(refresh,kind==='home'?6000:15000);return ()=>{clearInterval(t);listeners.delete(f)}},
-   actions:{openSettings:()=>({open:'panel:peer-settings'}),openRoles:()=>({open:'panel:peer-roles'}),
+   },data:(_s,emit,caps)=>{const f=()=>emit(panelData(kind,en(caps)));listeners.add(f);const refresh=()=>{const l=pick();if(l&&kind==='settings'&&section==='plugins')void refreshPlugins(l).then(f);f();if(kind==='home'||kind==='pair')void scan()};refresh();const t=setInterval(refresh,kind==='home'?6000:15000);return ()=>{clearInterval(t);listeners.delete(f)}},
+   actions:{openSettings:()=>settingsPage('settings',kind),openRoles:()=>settingsPage('roles',kind),
     pairFromHome:(_s,e)=>{address=e.value?.address||'';return {open:'panel:peer-pair'}},
-    openDelete:()=>{deletion=null;deleteMode=true;page=0;query='';return {open:'panel:peer-delete'}},
-    openPlugins:()=>({open:'panel:peer-plugins'}),
+    openDelete:()=>settingsPage('delete',kind),
+    openPlugins:()=>settingsPage('plugins',kind),
+    pluginNext:()=>{pluginPage++;notify();return {refresh:true}},
+    pluginPrev:()=>{pluginPage=Math.max(0,pluginPage-1);notify();return {refresh:true}},
+    filterSettings:(_s,e)=>{
+     pluginPage=0
+     const values=e.value?.values||{}
+     filter=String(values['data.form.filter']??values.filter??e.value?.filter??'').slice(0,100)
+     if(section==='delete'){query=filter;page=0;deletion=null}
+     notify()
+     return {refresh:true}
+    },
     openHome:()=>mobilePage('home'),
     openDevices:()=>mobilePage('devices'),
     openResults:()=>mobilePage('results'),

@@ -1,6 +1,6 @@
 {
   "name": "dsh-peer-sync",
-  "version": "0.10.6",
+  "version": "0.10.7",
   "description": "DSH LAN sync plugin: keep Windows DeepSeek Harness and Android DSH Go sessions, shared files and plugins in step over Wi-Fi.",
   "type": "module",
   "main": "index.js",
@@ -41,7 +41,7 @@
   "license": "MIT",
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.2 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
@@ -112,33 +112,6 @@
           },
           "icon": "refresh",
           "placement": []
-        },
-        {
-          "id": "peer-plugins",
-          "title": {
-            "zh": "选择插件",
-            "en": "Choose plugins"
-          },
-          "icon": "refresh",
-          "placement": []
-        },
-        {
-          "id": "peer-roles",
-          "title": {
-            "zh": "传输方向",
-            "en": "Direction"
-          },
-          "icon": "refresh",
-          "placement": []
-        },
-        {
-          "id": "peer-delete",
-          "title": {
-            "zh": "删除聊天",
-            "en": "Delete a chat"
-          },
-          "icon": "refresh",
-          "placement": []
         }
       ]
     }
@@ -146,7 +119,7 @@
   "author": "yuguanghang516",
   "repository": "https://github.com/yuguanghang516/dsh-peer-sync.git",
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh": ">=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.2 <0.4.0-0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
