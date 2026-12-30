@@ -1,24 +1,40 @@
 import {collectAttachments} from './attachments.js'
 import {advertise,discover,lanIP} from './discovery.js'
 import https from 'node:https'
-import {readFileSync} from 'node:fs'
+import {createReadStream,createWriteStream,readFileSync} from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import {Transform} from 'node:stream'
+import {pipeline} from 'node:stream/promises'
 import {createHash,randomUUID} from 'node:crypto'
 
 const blob = /^attachment-([a-f0-9]{64})\.bin$/
 const jsonName = /^(plugins|(?:data|addon)-[a-f0-9]{64}|session-[a-z0-9-]{1,100})\.json$/i
 const allowed={test:name=>jsonName.test(name)||blob.test(name)}
 const limit = 64 * 1024 * 1024
-const digest = b => createHash('sha256').update(b).digest('hex')
 async function body(stream,max=limit) {
-  const chunks=[]; let size=0
+  const decoder=new TextDecoder(); let size=0,text=''
   for await(const chunk of stream){
     size+=chunk.length
     if(size>max) throw Error('Snapshot exceeds 64 MiB')
-    chunks.push(chunk)
+    text+=decoder.decode(chunk,{stream:true})
   }
-  return Buffer.concat(chunks)
+  return text+decoder.decode()
+}
+function meter(hash,max=limit) {
+  let size=0
+  return new Transform({
+    transform(chunk,_encoding,done){
+      size+=chunk.length
+      if(size>max){done(Error('Snapshot exceeds 64 MiB'));return}
+      hash.update(chunk);done(null,chunk)
+    }
+  })
+}
+async function hashFile(file){
+  const hash=createHash('sha256')
+  for await(const chunk of createReadStream(file))hash.update(chunk)
+  return hash.digest('hex')
 }
 const digestCache=new Map()
 async function manifest(dir, blobs=true, filter=()=>true){
@@ -28,23 +44,29 @@ async function manifest(dir, blobs=true, filter=()=>true){
       const file=path.join(dir,name)
       const st=await fs.stat(file,{bigint:true});if(st.size>limit)throw Error('Snapshot exceeds 64 MiB: '+name)
       const rev=[st.ino,st.size,st.ctimeNs,st.mtimeNs].join(':');let entry=digestCache.get(file)
-      if(entry?.rev!==rev){entry={rev,hash:digest(await fs.readFile(file))};if(digestCache.size>8192)digestCache.clear();digestCache.set(file,entry)}
+      if(entry?.rev!==rev){entry={rev,hash:await hashFile(file)};if(digestCache.size>8192)digestCache.clear();digestCache.set(file,entry)}
       result[name]=entry.hash
     }
   }
   return result
 }
-async function save(dir,name,bytes){
+async function receive(stream,dir,name){
   if(!allowed.test(name))throw Error('Unexpected filename')
   const match=blob.exec(name)
-  if(match){if(digest(bytes)!==match[1])throw Error('Bad attachment checksum')}else JSON.parse(bytes.toString())
+  const hash=createHash('sha256')
   const tmp=path.join(dir,randomUUID()+'.tmp')
-  try{await fs.writeFile(tmp,bytes,{flag:'wx',mode:0o600});await fs.rename(tmp,path.join(dir,name))}
-  finally{await fs.rm(tmp,{force:true})}
+  let complete=false
+  try{
+    await pipeline(stream,meter(hash),createWriteStream(tmp,{flags:'wx',mode:0o600}))
+    if(match&&hash.digest('hex')!==match[1])throw Error('Bad attachment checksum')
+    const snapshot=match?null:JSON.parse(await fs.readFile(tmp,'utf8'))
+    await fs.rename(tmp,path.join(dir,name))
+    complete=true
+    return snapshot
+  }finally{if(!complete)await fs.rm(tmp,{force:true})}
 }
-function rememberAttachments(cfg,name,bytes){
- if(!cfg.policy||!name.startsWith('session-')||!name.endsWith('.json'))return
- const snap=JSON.parse(bytes)
+function rememberAttachments(cfg,name,snap){
+ if(!cfg.policy||!name.startsWith('session-')||!name.endsWith('.json')||!snap)return
  if(snap.header?.id!==name.slice(0,-5)||!Array.isArray(snap.events))return
  const refs=new Map();collectAttachments(snap.events,refs)
  const hashes=cfg.policy.hashes.get(snap.header.id)||new Set()
@@ -83,8 +105,8 @@ export async function serve(cfg,mine,peer){
         cfg.manual.active.offered=names
         if(cfg.policy?.value.mode==='some')for(const n of names){
           if(n.startsWith('session-')&&cfg.policy.allowed(n,'receive')){
-            const bytes=await fs.readFile(path.join(peer,n)).catch(e=>{if(e.code!=='ENOENT')throw e})
-            if(bytes)rememberAttachments(cfg,n,bytes)
+            const raw=await fs.readFile(path.join(peer,n)).catch(e=>{if(e.code!=='ENOENT')throw e})
+            if(raw)rememberAttachments(cfg,n,JSON.parse(raw))
           }
         }
         res.writeHead(204).end();return
@@ -99,26 +121,57 @@ export async function serve(cfg,mine,peer){
       const name=req.url.slice(1)
       if(!allowed.test(name)){res.writeHead(404).end();return}
       if(cfg.policy?.allowed(name,req.method==='GET'?'send':'receive')===false){res.writeHead(req.method==='PUT'?204:404).end();return}
-      if(req.method==='GET'){const file=path.join(mine,name);if((await fs.stat(file)).size>limit)throw Error();res.end(await fs.readFile(file));return}
-      if(req.method==='PUT'){const bytes=await body(req);await save(peer,name,bytes);rememberAttachments(cfg,name,bytes);res.writeHead(204).end();return}
+      if(req.method==='GET'){
+        const file=path.join(mine,name),st=await fs.stat(file)
+        if(st.size>limit)throw Error()
+        res.writeHead(200,{'Content-Length':String(st.size)})
+        await pipeline(createReadStream(file),res);return
+      }
+      if(req.method==='PUT'){const snap=await receive(req,peer,name);rememberAttachments(cfg,name,snap);res.writeHead(204).end();return}
       res.writeHead(405).end()
-    }catch{res.writeHead(400).end()}
+    }catch{
+      if(!res.headersSent)res.writeHead(400).end()
+      else if(!res.destroyed)res.destroy()
+    }
   })
   server.requestTimeout=60000
   await new Promise((ok,fail)=>{server.once('error',fail);server.listen(cfg.port||39463,cfg.bind,ok)})
   advertise(server,cfg);return server
 }
-  function request(cfg,method,uri,data,timeout=30000){
+  function request(cfg,method,uri,data,timeout=30000,sink){
     return new Promise((ok,fail)=>{
       const req=https.request({...options(cfg.key),hostname:cfg.host,port:cfg.port||39463,method,path:uri,agent:false,
         // Pin the paired device certificate and require the matching DNS identity.
         servername:'dsh-peer.local',ca:readFileSync(cfg.certFile),headers:{...(cfg.token?{'x-peer-manual':cfg.token}:{}),...(cfg.policy?{'x-peer-primary':JSON.stringify(cfg.policy.value.master)}:{}),'x-peer-attachments':'1',authorization:'Bearer '+cfg.key}},async res=>{
-          try{const bytes=await body(res);if(res.statusCode>=300){let msg;try{msg=JSON.parse(bytes).error}catch{}throw Error(msg||'Sync HTTP '+res.statusCode)}ok(bytes)}catch(e){fail(e)}
+          try{
+            if(res.statusCode>=300){
+              const text=await body(res);let msg
+              try{msg=JSON.parse(text).error}catch{}
+              throw Error(msg||'Sync HTTP '+res.statusCode)
+            }
+            ok(sink?await sink(res):await body(res))
+          }catch(e){fail(e)}
         })
       const deadline=setTimeout(()=>req.destroy(Error('Peer timeout')),timeout)
       req.once('close',()=>clearTimeout(deadline))
-      req.on('error',fail);req.end(data)
+      req.on('error',fail)
+      if(data&&typeof data==='object'&&!Buffer.isBuffer(data)&&typeof data.path==='string')pipeline(createReadStream(data.path),req).catch(fail)
+      else req.end(data)
     })
+  }
+  async function download(cfg,name,dir,expected){
+    const match=blob.test(name),tmp=path.join(dir,randomUUID()+'.tmp')
+    let complete=false
+    try{
+      return await request(cfg,'GET','/'+name,undefined,30000,async res=>{
+        const hash=createHash('sha256')
+        await pipeline(res,meter(hash),createWriteStream(tmp,{flags:'wx',mode:0o600}))
+        if(hash.digest('hex')!==expected)throw Error('File changed during transfer; retry')
+        const snap=match?null:JSON.parse(await fs.readFile(tmp,'utf8'))
+        await fs.rename(tmp,path.join(dir,name));complete=true
+        return snap
+      })
+    }finally{if(!complete)await fs.rm(tmp,{force:true})}
   }
 
 export async function manualRPC(cfg,msg,{rediscover=true}={}){
@@ -143,18 +196,20 @@ async function direct(cfg,mine,peer){
   const local=cfg.send===false?{}:await manifest(mine,true,n=>cfg.policy?.allowed(n,'send')!==false),received=await manifest(peer)
   if(cfg.token&&cfg.send)await request(cfg,'POST','/offered',Buffer.from(JSON.stringify(Object.keys(local))))
   for(const [name,hash] of transferOrder(local)){
-    if((remote.attachments||!blob.test(name)) && hash!==remote.received[name])await request(cfg,'PUT','/'+name,await fs.readFile(path.join(mine,name)))
+    if((remote.attachments||!blob.test(name)) && hash!==remote.received[name]){
+      const file=path.join(mine,name),st=await fs.stat(file)
+      if(st.size>limit)throw Error('Snapshot exceeds 64 MiB')
+      await request(cfg,'PUT','/'+name,{path:file})
+    }
   }
   for(const [name,hash] of transferOrder(cfg.receive===false?{}:remote.local)){
     if(!allowed.test(name))throw Error('Unexpected manifest entry')
     if(cfg.policy?.allowed(name,'receive')===false)continue
     if(hash===received[name]){
-      if(name.startsWith('session-')&&cfg.policy?.value.mode==='some')rememberAttachments(cfg,name,await fs.readFile(path.join(peer,name)))
+      if(name.startsWith('session-')&&cfg.policy?.value.mode==='some')rememberAttachments(cfg,name,JSON.parse(await fs.readFile(path.join(peer,name),'utf8')))
       continue
     }
-    const bytes=await request(cfg,'GET','/'+name)
-    if(digest(bytes)!==hash)throw Error('File changed during transfer; retry')
-    await save(peer,name,bytes);rememberAttachments(cfg,name,bytes)
+    rememberAttachments(cfg,name,await download(cfg,name,peer,hash))
   }
   return Object.keys(remote.local)
 }
